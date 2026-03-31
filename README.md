@@ -1,9 +1,17 @@
 # NSPanel Pro - Ansible Update Playbook
 
+> **Standing on the shoulders of giants.**
+> This playbook would not exist without the foundational work of
+> [@seaky](https://github.com/seaky) (NSPanel Pro Tools),
+> [@CFenner](https://github.com/CFenner) (NSPanelPro-Config),
+> and [@blakadder](https://blakadder.com) (sideload guide).
+> Full credits in [Sources](#sources).
+
 Ansible playbook to update and debloat [Sonoff NSPanel Pro](https://sonoff.tech/product/central-control-panel/nspanel-pro/) devices over ADB. Supports multiple panels in one run.
 
 **What it does:**
 
+- Connects to each panel via ADB and prints device info (model, Android version, build)
 - Fetches the latest [NSPanel Pro Tools](https://github.com/seaky/nspanel_pro_tools_apk) APK from GitHub releases
 - Fetches the latest [Home Assistant Companion](https://github.com/home-assistant/android) (minimal) APK
 - Downloads APKs once, installs to all panels in parallel
@@ -51,12 +59,15 @@ all:
           adb_host: 192.168.1.101
 ```
 
-**3. Verify ADB connectivity**
+**3. Enable ADB on each panel**
+
+Settings → Developer options → USB debugging, then pair once manually:
 
 ```bash
-adb connect 192.168.1.100:5555
-adb devices -l
+adb connect 192.168.1.100:5555   # accept the prompt on the panel screen
 ```
+
+The playbook handles connection, device detection, and disconnection automatically from there.
 
 ---
 
@@ -150,7 +161,7 @@ TASK [Download HA Companion APK] ***********************************************
 ok: [nspanel1.home.example.com -> localhost]
 
 TASK [Include ADB install tasks] *******************************************************************
-included: /home/sgr/nc/projects/ansible/nspanel-pro/tasks/nspanel_adb_install.yaml for nspanel1.home.example.com, nspanel2.home.example.com
+included: ../nspanel-pro/tasks/nspanel_adb_install.yaml for nspanel1.home.example.com, nspanel2.home.example.com
 
 TASK [Connect via ADB] *****************************************************************************
 reference_appendices/interpreter_discovery.html for more information.
@@ -160,6 +171,41 @@ changed: [nspanel1.home.example.com]
 TASK [Wait for device to be ready] *****************************************************************
 changed: [nspanel2.home.example.com]
 changed: [nspanel1.home.example.com]
+
+TASK [Wait for device to be ready] *****************************************************************
+changed: [nspanel2.home.broccoli.rocks]
+changed: [nspanel1.home.broccoli.rocks]
+
+TASK [Gather device info] **************************************************************************
+ok: [nspanel2.home.broccoli.rocks] => (item=ro.product.manufacturer)
+ok: [nspanel1.home.broccoli.rocks] => (item=ro.product.manufacturer)
+ok: [nspanel2.home.broccoli.rocks] => (item=ro.product.model)
+ok: [nspanel1.home.broccoli.rocks] => (item=ro.product.model)
+ok: [nspanel2.home.broccoli.rocks] => (item=ro.build.version.release)
+ok: [nspanel1.home.broccoli.rocks] => (item=ro.build.version.release)
+ok: [nspanel2.home.broccoli.rocks] => (item=ro.build.version.sdk)
+ok: [nspanel1.home.broccoli.rocks] => (item=ro.build.version.sdk)
+ok: [nspanel2.home.broccoli.rocks] => (item=ro.build.display.id)
+ok: [nspanel1.home.broccoli.rocks] => (item=ro.build.display.id)
+
+TASK [Device info] *********************************************************************************
+ok: [nspanel1.home.broccoli.rocks] => {
+    "msg": [
+        "Manufacturer : rockchip",
+        "Model        : px30_evb",
+        "Android      : 8.1.0 (SDK 27)",
+        "Build        : 3.0.0"
+    ]
+}
+ok: [nspanel2.home.broccoli.rocks] => {
+    "msg": [
+        "Manufacturer : rockchip",
+        "Model        : px30_evb",
+        "Android      : 8.1.0 (SDK 27)",
+        "Build        : 1.7.0"
+    ]
+}
+
 
 TASK [Install WebView APK] *************************************************************************
 skipping: [nspanel1.home.example.com]
@@ -221,10 +267,76 @@ nspanel2.home.example.com : ok=8    changed=4    unreachable=0    failed=0    sk
 
 ---
 
+## ADB cheatsheet
+
+Replace `<ip>` with your panel's IP. Omit `-s <ip>:5555` if only one device is connected.
+
+**Connection**
+
+```bash
+adb connect <ip>:5555           # connect
+adb disconnect <ip>:5555        # disconnect
+adb devices -l                  # list connected devices
+adb -s <ip>:5555 shell          # open interactive shell
+```
+
+**Input — text & keys**
+
+```bash
+adb shell input text "mypassword"         # type text (no spaces; use %s for space)
+adb shell input tap 540 960               # tap at x,y coordinates
+adb shell input swipe 100 500 900 500     # swipe left→right
+```
+
+**Input — keyevents**
+
+| Command | Keycode | Action |
+|---|---|---|
+| `adb shell input keyevent 3` | HOME | Go to home screen |
+| `adb shell input keyevent 4` | BACK | Back button |
+| `adb shell input keyevent 26` | POWER | Toggle screen on/off (wake or sleep) |
+| `adb shell input keyevent 82` | MENU | Open menu |
+| `adb shell input keyevent 224` | WAKEUP | Turn screen on (no toggle) |
+| `adb shell input keyevent 223` | SLEEP | Turn screen off (no toggle) |
+| `adb shell input keyevent 187` | APP_SWITCH | Recent apps |
+
+**Apps & packages**
+
+```bash
+adb shell pm list packages                          # list all installed packages
+adb shell pm list packages | grep ewelink           # filter by name
+adb shell pm uninstall --user 0 com.example.app     # remove package (non-destructive)
+adb install -r app.apk                              # install / update APK
+adb shell am start -n com.example.app/.MainActivity # launch an app
+```
+
+**Screen & display**
+
+```bash
+adb shell settings get system screen_off_timeout    # get screen timeout (ms)
+adb shell settings put system screen_off_timeout 60000  # set to 60 seconds
+adb shell screencap -p /sdcard/screen.png && adb pull /sdcard/screen.png  # screenshot
+```
+
+**System**
+
+```bash
+adb reboot                                          # reboot device
+adb shell getprop ro.build.version.release          # Android version
+adb shell getprop ro.product.model                  # device model
+adb logcat -s nspanel_pro_tools:V                   # filter logs for NSPanel Pro Tools
+```
+
+---
+
 ## Sources
 
-- [seaky/nspanel_pro_tools_apk](https://github.com/seaky/nspanel_pro_tools_apk) — NSPanel Pro Tools APK, releases and documentation
-- [CFenner/NSPanelPro-Config](https://github.com/CFenner/NSPanelPro-Config) — debloat package list
-- [home-assistant/android](https://github.com/home-assistant/android) — Home Assistant Companion app
-- [blakadder.com — NSPanel Pro sideload guide](https://blakadder.com/nspanel-pro-sideload/) — initial ADB setup and rooting
-- [DeepWiki installation guide](https://deepwiki.com/seaky/nspanel_pro_tools_apk/2-installation-and-setup) — installation overview
+Huge thanks to the people who did the hard work of reverse-engineering, documenting, and building tooling for the NSPanel Pro ecosystem — this playbook is just automation glue on top of their efforts.
+
+| Project | Author | Contribution |
+|---|---|---|
+| [seaky/nspanel_pro_tools_apk](https://github.com/seaky/nspanel_pro_tools_apk) | [@seaky](https://github.com/seaky) | NSPanel Pro Tools app — gesture wake, MQTT, Zigbee, HA integration |
+| [CFenner/NSPanelPro-Config](https://github.com/CFenner/NSPanelPro-Config) | [@CFenner](https://github.com/CFenner) | Debloat package list and device configuration guide |
+| [home-assistant/android](https://github.com/home-assistant/android) | Home Assistant | HA Companion app |
+| [blakadder.com/nspanel-pro-sideload](https://blakadder.com/nspanel-pro-sideload/) | [@blakadder](https://blakadder.com) | Initial ADB setup, rooting and sideloading guide |
+| [DeepWiki installation guide](https://deepwiki.com/seaky/nspanel_pro_tools_apk/2-installation-and-setup) | — | Installation overview |

@@ -15,6 +15,26 @@
     cmd: adb -s {{ _adb_target }} wait-for-device
   timeout: 15
 
+- name: Gather device info
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} shell getprop {{ item }}
+  register: device_props
+  changed_when: false
+  loop:
+    - ro.product.manufacturer
+    - ro.product.model
+    - ro.build.version.release
+    - ro.build.version.sdk
+    - ro.build.display.id
+
+- name: Device info
+  ansible.builtin.debug:
+    msg:
+      - "Manufacturer : {{ device_props.results[0].stdout | trim }}"
+      - "Model        : {{ device_props.results[1].stdout | trim }}"
+      - "Android      : {{ device_props.results[2].stdout | trim }} (SDK {{ device_props.results[3].stdout | trim }})"
+      - "Build        : {{ device_props.results[4].stdout | trim }}"
+
 - name: Install WebView APK
   ansible.builtin.command:
     cmd: adb -s {{ _adb_target }} install -r {{ apk_download_dir }}/{{ nspanel_webview_apk_name }}
