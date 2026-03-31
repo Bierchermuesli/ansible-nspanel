@@ -1,0 +1,67 @@
+---
+# Called from nspanel-update.yaml, runs once per nspanels host (connection: local)
+# Facts nspanel_tools_apk_name, ha_apk_name, nspanel_webview_apk_name are set via run_once
+# and propagated to all hosts in the play automatically.
+
+- name: Connect via ADB
+  ansible.builtin.command:
+    cmd: adb connect {{ _adb_target }}
+  register: adb_connect
+  changed_when: "'already connected' not in adb_connect.stdout"
+  failed_when: "'unable to connect' in adb_connect.stdout or adb_connect.rc != 0"
+
+- name: Wait for device to be ready
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} wait-for-device
+  timeout: 15
+
+- name: Install WebView APK
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} install -r {{ apk_download_dir }}/{{ nspanel_webview_apk_name }}
+  register: webview_install
+  changed_when: "'Success' in webview_install.stdout"
+  failed_when: webview_install.rc != 0 and 'INSTALL_FAILED' in webview_install.stdout
+  when: nspanel_webview_apk_name != ''
+
+- name: Install NSPanel Pro Tools APK
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} install -r {{ apk_download_dir }}/{{ nspanel_tools_apk_name }}
+  register: tools_install
+  changed_when: "'Success' in tools_install.stdout"
+  failed_when: tools_install.rc != 0 and 'INSTALL_FAILED' in tools_install.stdout
+
+- name: Install HA Companion APK
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} install -r {{ apk_download_dir }}/{{ ha_apk_name }}
+  register: ha_install
+  changed_when: "'Success' in ha_install.stdout"
+  failed_when: ha_install.rc != 0 and 'INSTALL_FAILED' in ha_install.stdout
+
+- name: Install results
+  ansible.builtin.debug:
+    msg:
+      - "WebView: {{ webview_install.stdout | default('skipped') | trim }}"
+      - "Tools:   {{ tools_install.stdout | trim }}"
+      - "HA:      {{ ha_install.stdout | trim }}"
+
+- name: Remove bloatware packages
+  ansible.builtin.command:
+    cmd: adb -s {{ _adb_target }} shell pm uninstall --user 0 {{ item }}
+  register: debloat_result
+  # Package already absent = success for idempotency
+  changed_when: "'Success' in debloat_result.stdout"
+  failed_when: debloat_result.rc != 0 and 'not installed for' not in debloat_result.stdout
+  loop:
+    - com.rockchip.devicetest
+    - com.android.gl2jni
+    - com.eWeLinkNSPro.dev
+    - com.smatek.test
+    - acr.browser.barebones
+    - com.android.music
+    - com.DeviceTest
+    - com.cghs.stresstest
+
+- name: Disconnect ADB
+  ansible.builtin.command:
+    cmd: adb disconnect {{ _adb_target }}
+  changed_when: false

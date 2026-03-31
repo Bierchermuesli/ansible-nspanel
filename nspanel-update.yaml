@@ -1,0 +1,124 @@
+---
+# NSPanel Pro - fetch latest APKs and install via ADB
+# Devices are defined in inventory group 'nspanels' with adb_host / adb_port vars
+#
+# Usage:
+#   ansible-playbook nspanel-update.yaml
+#   ansible-playbook nspanel-update.yaml -e "nspanel_tools_version=v2.3.3"
+#   ansible-playbook nspanel-update.yaml --limit nspanel1.home.broccoli.rocks
+
+- name: Update NSPanel Pro devices
+  hosts: nspanels
+  connection: local
+  gather_facts: false
+
+  vars:
+    apk_download_dir: /tmp/nspanel_apks
+    nspanel_tools_repo: seaky/nspanel_pro_tools_apk
+    ha_android_repo: home-assistant/android
+    # Pin a release tag, e.g. "v2.3.3". Leave empty for latest.
+    nspanel_tools_version: ""
+    _adb_target: "{{ adb_host }}:{{ adb_port | default(5555) }}"
+
+  tasks:
+    # --- Download (runs once on localhost, regardless of how many nspanels are targeted) ---
+
+    - name: Create APK download directory
+      ansible.builtin.file:
+        path: "{{ apk_download_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Fetch NSPanel Pro Tools release info
+      ansible.builtin.uri:
+        url: >-
+          https://api.github.com/repos/{{ nspanel_tools_repo }}/releases/{{
+            'tags/' + nspanel_tools_version if nspanel_tools_version else 'latest'
+          }}
+        return_content: true
+        headers:
+          Accept: application/vnd.github+json
+      register: nspanel_release
+      delegate_to: localhost
+      run_once: true
+
+    - name: Find NSPanel Pro Tools APK asset
+      ansible.builtin.set_fact:
+        nspanel_tools_apk_url: "{{ nspanel_release.json.assets
+          | selectattr('name', 'match', 'nspanel-pro-tools.*\\.apk')
+          | map(attribute='browser_download_url') | first }}"
+        nspanel_tools_apk_name: "{{ nspanel_release.json.assets
+          | selectattr('name', 'match', 'nspanel-pro-tools.*\\.apk')
+          | map(attribute='name') | first }}"
+        nspanel_tools_version_tag: "{{ nspanel_release.json.tag_name }}"
+        nspanel_webview_apk_name: "{{ nspanel_release.json.assets
+          | selectattr('name', 'match', '.*webview.*\\.apk')
+          | map(attribute='name') | list | first | default('') }}"
+        nspanel_webview_apk_url: "{{ nspanel_release.json.assets
+          | selectattr('name', 'match', '.*webview.*\\.apk')
+          | map(attribute='browser_download_url') | list | first | default('') }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Fetch HA Android release info
+      ansible.builtin.uri:
+        url: https://api.github.com/repos/{{ ha_android_repo }}/releases/latest
+        return_content: true
+        headers:
+          Accept: application/vnd.github+json
+      register: ha_release
+      delegate_to: localhost
+      run_once: true
+
+    - name: Find HA Companion minimal APK asset
+      ansible.builtin.set_fact:
+        ha_apk_url: "{{ ha_release.json.assets
+          | selectattr('name', 'match', 'app-minimal.*\\.apk')
+          | map(attribute='browser_download_url') | first }}"
+        ha_apk_name: "{{ ha_release.json.assets
+          | selectattr('name', 'match', 'app-minimal.*\\.apk')
+          | map(attribute='name') | first }}"
+        ha_version_tag: "{{ ha_release.json.tag_name }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Show versions to be installed
+      ansible.builtin.debug:
+        msg:
+          - "NSPanel Pro Tools: {{ nspanel_tools_version_tag }} — {{ nspanel_tools_apk_name }}"
+          - "HA Companion:      {{ ha_version_tag }} — {{ ha_apk_name }}"
+          - "WebView:           {{ nspanel_webview_apk_name if nspanel_webview_apk_name else 'not in release, skipping' }}"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Download NSPanel Pro Tools APK
+      ansible.builtin.get_url:
+        url: "{{ nspanel_tools_apk_url }}"
+        dest: "{{ apk_download_dir }}/{{ nspanel_tools_apk_name }}"
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Download WebView APK
+      ansible.builtin.get_url:
+        url: "{{ nspanel_webview_apk_url }}"
+        dest: "{{ apk_download_dir }}/{{ nspanel_webview_apk_name }}"
+        mode: "0644"
+      when: nspanel_webview_apk_url != ''
+      delegate_to: localhost
+      run_once: true
+
+    - name: Download HA Companion APK
+      ansible.builtin.get_url:
+        url: "{{ ha_apk_url }}"
+        dest: "{{ apk_download_dir }}/{{ ha_apk_name }}"
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
+
+    # --- ADB install (runs per device) ---
+
+    - name: Include ADB install tasks
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/nspanel_adb_install.yaml"

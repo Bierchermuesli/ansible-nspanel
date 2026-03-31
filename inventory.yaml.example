@@ -1,0 +1,14 @@
+---
+all:
+  children:
+    nspanels:
+      vars:
+        adb_port: 5555          # default ADB port, override per host if needed
+      hosts:
+        nspanel-living-room:
+          adb_host: 192.168.1.100
+        nspanel-bedroom:
+          adb_host: 192.168.1.101
+        nspanel-kitchen:
+          adb_host: 192.168.1.102
+          adb_port: 5556        # example: custom port
