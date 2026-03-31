@@ -25,6 +25,7 @@ Ansible playbook to update and debloat [Sonoff NSPanel Pro](https://sonoff.tech/
 - `adb` installed on the controller (`apt install adb` / `brew install android-platform-tools`)
 - ADB enabled on each NSPanel Pro (Settings → Developer options → USB debugging, then `adb connect <ip>:5555`)
 - NSPanel Pro must already be rooted / have developer mode unlocked — see [sources](#sources)
+- Tested on NSPanel Pro firmware **1.7.0** and **3.0.0** (likely works on newer versions too)
 
 ---
 
